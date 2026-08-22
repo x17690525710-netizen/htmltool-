@@ -1,0 +1,1681 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HTML 编辑器</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #f3f4f6;
+      color: #1f2937;
+      overflow: hidden;
+    }
+    #editor-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: rgba(255, 255, 255, 0.96);
+      border-bottom: 1px solid #e5e7eb;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+      flex-shrink: 0;
+      z-index: 100;
+      backdrop-filter: blur(10px);
+    }
+    .toolbar button {
+      min-height: 32px;
+      padding: 6px 12px;
+      border: 1px solid #d1d5db;
+      background: white;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      color: #1f2937;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .toolbar button:hover:not(:disabled) {
+      background: #f9fafb;
+      border-color: #9ca3af;
+      transform: translateY(-1px);
+    }
+    .toolbar button:active:not(:disabled) { transform: translateY(0); }
+    .toolbar button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .toolbar button.primary {
+      background: #2563eb; color: white; border-color: #2563eb;
+      box-shadow: 0 1px 2px rgba(37, 99, 235, 0.25);
+    }
+    .toolbar button.primary:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }
+    .toolbar .switch {
+      display: flex; align-items: center; gap: 8px;
+      cursor: pointer; user-select: none; font-size: 13px;
+      color: #374151;
+      padding: 4px 8px 4px 4px;
+      border: 1px solid #e5e7eb;
+      border-radius: 999px;
+      background: #f9fafb;
+    }
+    .toolbar .switch:has(input:checked) {
+      color: #1d4ed8;
+      border-color: #bfdbfe;
+      background: #eff6ff;
+    }
+    .toolbar .switch:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+    .toolbar .switch input { width: 36px; height: 20px; cursor: pointer; margin: 0; accent-color: #2563eb; }
+    .toolbar .spacer { flex: 1; }
+    .toolbar .file-name {
+      color: #374151; font-size: 12px; max-width: 300px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      padding: 6px 10px; background: #f3f4f6; border-radius: 999px;
+      border: 1px solid #e5e7eb;
+    }
+    .toolbar .file-name:empty { display: none; }
+    .status-badge {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      color: #64748b;
+      font-size: 12px;
+      padding: 6px 9px;
+      border-radius: 999px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      white-space: nowrap;
+    }
+    .status-badge.visible { display: inline-flex; }
+    .status-badge.dirty {
+      color: #92400e;
+      background: #fffbeb;
+      border-color: #fde68a;
+    }
+    .status-badge::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #94a3b8;
+    }
+    .status-badge.dirty::before { background: #f59e0b; }
+    .canvas {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      background:
+        linear-gradient(45deg, #f8fafc 25%, transparent 25%),
+        linear-gradient(-45deg, #f8fafc 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #f8fafc 75%),
+        linear-gradient(-45deg, transparent 75%, #f8fafc 75%);
+      background-size: 24px 24px;
+      background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+    }
+    .canvas.drag-over::after {
+      content: "";
+      position: absolute;
+      inset: 14px;
+      border: 2px dashed #2563eb;
+      border-radius: 14px;
+      background: rgba(37, 99, 235, 0.08);
+      pointer-events: none;
+      z-index: 9996;
+    }
+    .placeholder {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      color: #6b7280; font-size: 15px; pointer-events: none; gap: 12px;
+      text-align: center;
+      padding: 24px;
+    }
+    .placeholder .icon {
+      display: grid;
+      place-items: center;
+      width: 72px;
+      height: 72px;
+      border-radius: 18px;
+      background: white;
+      border: 1px solid #e5e7eb;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      font-size: 36px;
+    }
+    .placeholder .hint { font-size: 13px; color: #94a3b8; }
+    iframe#viewer {
+      width: 100%; height: 100%; border: none; background: white; display: none;
+    }
+    iframe#viewer.loaded { display: block; }
+    .edit-hint {
+      position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+      background: rgba(31, 41, 55, 0.9); color: white;
+      padding: 8px 16px; border-radius: 20px; font-size: 12px;
+      z-index: 9997; pointer-events: none; opacity: 0;
+      transition: opacity 0.2s; white-space: nowrap;
+    }
+    .edit-hint.visible { opacity: 1; }
+    .overlay {
+      position: fixed; pointer-events: none; z-index: 9998;
+      display: none; border-radius: 2px;
+    }
+    .overlay.visible { display: block; }
+    #hover-overlay {
+      border: 2px solid #3b82f6;
+      background: rgba(59, 130, 246, 0.06);
+      transition: all 0.08s ease-out;
+    }
+    #selected-overlay {
+      border: 2px solid #f59e0b;
+      background: rgba(245, 158, 11, 0.08);
+    }
+    #color-panel {
+      position: fixed; background: white; border: 1px solid #e5e7eb;
+      border-radius: 12px; box-shadow: 0 18px 45px rgba(15, 23, 42, 0.18);
+      padding: 14px; width: 282px; z-index: 10000; font-size: 13px;
+    }
+    #color-panel[hidden] { display: none; }
+    .panel-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid #f3f4f6;
+    }
+    .panel-header .element-info { font-size: 12px; color: #6b7280; }
+    .panel-header .element-info code {
+      color: #1f2937; background: #f3f4f6; padding: 2px 8px; border-radius: 4px;
+      font-size: 11px; font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      max-width: 180px; display: inline-block; overflow: hidden;
+      text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;
+    }
+    .panel-close {
+      background: none; border: none; cursor: pointer; font-size: 20px;
+      color: #9ca3af; padding: 0; width: 22px; height: 22px;
+      line-height: 1; border-radius: 4px;
+    }
+    .panel-close:hover { color: #1f2937; background: #f3f4f6; }
+    .panel-section { margin-bottom: 14px; }
+    .panel-section:last-child { margin-bottom: 0; }
+    .panel-section > label {
+      display: block; font-size: 12px; color: #6b7280;
+      margin-bottom: 6px; font-weight: 500;
+    }
+    .color-row { display: flex; align-items: center; gap: 6px; }
+    .color-row input[type="color"] {
+      width: 38px; height: 32px; border: 1px solid #d1d5db;
+      border-radius: 6px; cursor: pointer; padding: 2px; background: white;
+    }
+    .color-row input[type="text"] {
+      flex: 1; padding: 7px 9px; border: 1px solid #d1d5db;
+      border-radius: 6px; font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 12px; min-width: 0;
+    }
+    .color-row input[type="text"]:focus { outline: none; border-color: #3b82f6; }
+    .color-row .clear-btn {
+      padding: 7px 10px; font-size: 11px; background: #f9fafb;
+      border: 1px solid #d1d5db; border-radius: 6px; cursor: pointer;
+      color: #6b7280; white-space: nowrap;
+    }
+    .color-row .clear-btn:hover { background: #f3f4f6; color: #1f2937; }
+    .swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+    .swatch {
+      width: 100%; aspect-ratio: 1; border: 1px solid #d1d5db;
+      border-radius: 6px; cursor: pointer; padding: 0; transition: transform 0.1s, box-shadow 0.1s;
+    }
+    .swatch:hover { transform: scale(1.15); box-shadow: 0 2px 6px rgba(0,0,0,0.2); }
+    .panel-section.hidden-section { display: none; }
+    .stroke-row { display: flex; align-items: center; gap: 8px; }
+    .stroke-row input[type="range"] { flex: 1; accent-color: #2563eb; }
+    .stroke-row .stroke-value {
+      font-size: 11px; color: #6b7280; width: 34px; text-align: right;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+    .replace-image-btn {
+      width: 100%; padding: 8px; border: 1px dashed #d1d5db; border-radius: 6px;
+      background: #f9fafb; color: #374151; cursor: pointer; font-size: 12px;
+    }
+    .replace-image-btn:hover { background: #f3f4f6; border-color: #9ca3af; }
+    /* ============== 工具栏:插入形状/动画图标 ============== */
+    .toolbar-group {
+      display: flex; align-items: center; gap: 3px;
+      padding: 3px; border: 1px solid #e5e7eb; border-radius: 8px; background: #f9fafb;
+    }
+    .toolbar-group button {
+      min-height: 28px; min-width: 30px; padding: 4px 7px; font-size: 14px;
+    }
+    /* ============== 选中元素的缩放手柄 ============== */
+    #resize-handles { position: fixed; inset: 0; pointer-events: none; z-index: 9998; }
+    #resize-handles[hidden] { display: none; }
+    .resize-handle {
+      position: fixed; width: 10px; height: 10px; margin: -6px 0 0 -6px;
+      background: white; border: 2px solid #f59e0b; border-radius: 2px;
+      pointer-events: auto; z-index: 9999; box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+    .resize-handle[data-corner="nw"], .resize-handle[data-corner="se"] { cursor: nwse-resize; }
+    .resize-handle[data-corner="ne"], .resize-handle[data-corner="sw"] { cursor: nesw-resize; }
+    /* ============== 浮动色板按钮(hover 时显示) ============== */
+    #color-button {
+      position: fixed;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: white;
+      border: 1px solid #d1d5db;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+      cursor: pointer;
+      z-index: 9999;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      line-height: 1;
+      transition: transform 0.1s, background 0.1s;
+    }
+    #color-button:hover {
+      background: #f9fafb;
+      transform: scale(1.12);
+    }
+    #color-button[hidden] { display: none; }
+    @media (max-width: 720px) {
+      .toolbar {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 8px;
+      }
+      .toolbar .spacer { display: none; }
+      .toolbar .file-name {
+        order: 10;
+        max-width: none;
+        flex: 1 1 100%;
+      }
+      .status-badge { order: 11; }
+      .edit-hint {
+        max-width: calc(100vw - 24px);
+        white-space: normal;
+        text-align: center;
+        border-radius: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="editor-shell">
+    <header class="toolbar">
+      <button id="btn-open" class="primary">📁 打开 HTML</button>
+      <input type="file" id="file-input" accept=".html,.htm" hidden>
+      <span class="file-name" id="file-name"></span>
+      <span class="status-badge" id="status-badge">未修改</span>
+      <span class="spacer"></span>
+      <label class="switch">
+        <input type="checkbox" id="toggle-edit" disabled>
+        <span>编辑模式</span>
+      </label>
+      <label class="switch" title="用于需要 JavaScript 的 PPT、翻页、动画页面。仅打开可信 HTML。">
+        <input type="checkbox" id="toggle-scripts" disabled>
+        <span>交互预览</span>
+      </label>
+      <span class="toolbar-group" title="插入形状(可拖拽/缩放)">
+        <button id="shape-rect" disabled title="矩形">▭</button>
+        <button id="shape-circle" disabled title="圆形">◯</button>
+        <button id="shape-line" disabled title="直线">╱</button>
+        <button id="shape-arrow" disabled title="箭头">↗</button>
+      </span>
+      <span class="toolbar-group" title="插入动画矢量图标(可拖拽/缩放,持续播放)">
+        <button id="shape-anim-spin" disabled title="旋转图标">✨</button>
+        <button id="shape-anim-pulse" disabled title="脉冲波纹">📡</button>
+        <button id="shape-anim-draw" disabled title="打勾动画">✔️</button>
+        <button id="shape-anim-flow" disabled title="流动箭头">➜</button>
+      </span>
+      <input type="file" id="replace-image-input" accept="image/*" hidden>
+      <button id="btn-reset" disabled>↺ 重置</button>
+      <button id="btn-save" disabled>💾 保存</button>
+    </header>
+    <main class="canvas">
+      <div class="placeholder" id="placeholder">
+        <div class="icon">📄</div>
+        <div>点击「打开 HTML」加载文件,或将 HTML 文件拖到此处</div>
+        <div class="hint">所有处理均在本地完成,文件不会上传</div>
+      </div>
+      <iframe id="viewer" sandbox="allow-same-origin"></iframe>
+      <div class="edit-hint" id="edit-hint">
+        点文字改文字 · 点元素空白处改背景/文字色 · 完成后点「保存」下载
+      </div>
+    </main>
+  </div>
+
+  <div id="hover-overlay" class="overlay"></div>
+  <div id="selected-overlay" class="overlay"></div>
+  <button id="color-button" hidden title="修改此元素颜色">🎨</button>
+
+  <div id="color-panel" hidden>
+    <div class="panel-header">
+      <span class="element-info">元素: <code id="el-tag"></code></span>
+      <button class="panel-close" id="panel-close" title="关闭 (Esc)">×</button>
+    </div>
+    <div class="panel-section" id="section-replace-image">
+      <button class="replace-image-btn" id="btn-replace-image">🖼️ 选择图片文件替换</button>
+    </div>
+    <div class="panel-section" id="section-bg-color">
+      <label id="bg-color-label">背景色</label>
+      <div class="color-row">
+        <input type="color" id="bg-color" value="#ffffff">
+        <input type="text" id="bg-color-text" value="#ffffff" maxlength="7" spellcheck="false">
+        <button class="clear-btn" data-clear="backgroundColor">清除</button>
+      </div>
+    </div>
+    <div class="panel-section" id="section-text-color">
+      <label id="text-color-label">文字色</label>
+      <div class="color-row">
+        <input type="color" id="text-color" value="#000000">
+        <input type="text" id="text-color-text" value="#000000" maxlength="7" spellcheck="false">
+        <button class="clear-btn" data-clear="color">清除</button>
+      </div>
+    </div>
+    <div class="panel-section hidden-section" id="section-stroke-width">
+      <label>线条粗细</label>
+      <div class="stroke-row">
+        <input type="range" id="stroke-width" min="1" max="12" step="1" value="3">
+        <span class="stroke-value" id="stroke-width-value">3px</span>
+      </div>
+    </div>
+    <div class="panel-section hidden-section" id="section-anim-speed">
+      <label>动画速度</label>
+      <div class="stroke-row">
+        <input type="range" id="anim-speed" min="0.5" max="5" step="0.1" value="2">
+        <span class="stroke-value" id="anim-speed-value">2.0s</span>
+      </div>
+    </div>
+    <div class="panel-section" id="section-swatches">
+      <label>快捷调色板(背景)</label>
+      <div class="swatches" id="swatches"></div>
+    </div>
+  </div>
+
+  <div id="resize-handles" hidden>
+    <div class="resize-handle" data-corner="nw"></div>
+    <div class="resize-handle" data-corner="ne"></div>
+    <div class="resize-handle" data-corner="sw"></div>
+    <div class="resize-handle" data-corner="se"></div>
+  </div>
+
+  <script>
+  (function() {
+    'use strict';
+
+    const state = {
+      originalHTML: '',
+      currentFileName: '',
+      isEditMode: false,
+      allowScripts: false,
+      selectedElement: null,
+      hoveredElement: null,
+      iframeReady: false,
+      isDirty: false,
+      isSaving: false,
+    };
+
+    const $ = id => document.getElementById(id);
+    const fileInput = $('file-input');
+    const btnOpen = $('btn-open');
+    const btnSave = $('btn-save');
+    const btnReset = $('btn-reset');
+    const toggleEdit = $('toggle-edit');
+    const toggleScripts = $('toggle-scripts');
+    const fileName = $('file-name');
+    const statusBadge = $('status-badge');
+    const placeholder = $('placeholder');
+    const viewer = $('viewer');
+    const hoverOverlay = $('hover-overlay');
+    const selectedOverlay = $('selected-overlay');
+    const colorPanel = $('color-panel');
+    const editHint = $('edit-hint');
+    const elTag = $('el-tag');
+    const bgColor = $('bg-color');
+    const bgColorText = $('bg-color-text');
+    const textColor = $('text-color');
+    const textColorText = $('text-color-text');
+    const swatches = $('swatches');
+    const panelClose = $('panel-close');
+    const colorButton = $('color-button');
+    const sectionReplaceImage = $('section-replace-image');
+    const sectionBgColor = $('section-bg-color');
+    const sectionTextColor = $('section-text-color');
+    const sectionStrokeWidth = $('section-stroke-width');
+    const sectionAnimSpeed = $('section-anim-speed');
+    const sectionSwatches = $('section-swatches');
+    const bgColorLabel = $('bg-color-label');
+    const textColorLabel = $('text-color-label');
+    const btnReplaceImage = $('btn-replace-image');
+    const replaceImageInput = $('replace-image-input');
+    const strokeWidthInput = $('stroke-width');
+    const strokeWidthValue = $('stroke-width-value');
+    const animSpeedInput = $('anim-speed');
+    const animSpeedValue = $('anim-speed-value');
+    const resizeHandles = $('resize-handles');
+    const shapeButtons = {
+      rect: $('shape-rect'),
+      circle: $('shape-circle'),
+      line: $('shape-line'),
+      arrow: $('shape-arrow'),
+      'anim-spin': $('shape-anim-spin'),
+      'anim-pulse': $('shape-anim-pulse'),
+      'anim-draw': $('shape-anim-draw'),
+      'anim-flow': $('shape-anim-flow'),
+    };
+
+    // 拖拽 / 缩放 / 形状插入相关的模块级状态(不放进 state,和 boundHandlers 保持同一风格)
+    let dragCtx = null;
+    let resizeCtx = null;
+    let justDragged = false;
+    let shapeInsertCounter = 0;
+    const MIN_ELEMENT_SIZE = 16;
+
+    const SWATCH_COLORS = [
+      '#ffffff', '#000000', '#ef4444', '#f97316',
+      '#eab308', '#22c55e', '#3b82f6', '#a855f7',
+      '#ec4899', '#06b6d4', '#84cc16', '#f59e0b',
+      '#6b7280', '#1f2937', '#fee2e2', '#dbeafe',
+    ];
+
+    function initSwatches() {
+      SWATCH_COLORS.forEach(color => {
+        const btn = document.createElement('button');
+        btn.className = 'swatch';
+        btn.style.backgroundColor = color;
+        btn.dataset.color = color;
+        btn.title = color;
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          applyColor('backgroundColor', color);
+        });
+        swatches.appendChild(btn);
+      });
+    }
+
+    function setDirty(isDirty) {
+      state.isDirty = isDirty;
+      updateStatus();
+    }
+
+    function updateStatus() {
+      if (!state.currentFileName) {
+        statusBadge.classList.remove('visible', 'dirty');
+        statusBadge.textContent = '未修改';
+        return;
+      }
+      statusBadge.classList.add('visible');
+      statusBadge.classList.toggle('dirty', state.isDirty);
+      statusBadge.textContent = state.isDirty ? '有修改' : '未修改';
+    }
+
+    btnOpen.addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (file) loadFile(file);
+      fileInput.value = '';
+    });
+
+    function loadFile(file) {
+      const reader = new FileReader();
+      reader.onload = e => {
+        state.originalHTML = e.target.result;
+        state.currentFileName = file.name;
+        fileName.textContent = file.name;
+        btnSave.disabled = false;
+        btnReset.disabled = false;
+        toggleEdit.disabled = false;
+        toggleScripts.disabled = false;
+        setDirty(false);
+        loadIntoIframe(state.originalHTML);
+      };
+      reader.onerror = () => alert('读取文件失败: ' + file.name);
+      reader.readAsText(file, 'utf-8');
+    }
+
+    function loadIntoIframe(html) {
+      unbindEditModeEvents();
+      if (state.isEditMode) {
+        state.isEditMode = false;
+        toggleEdit.checked = false;
+        editHint.classList.remove('visible');
+      }
+      cancelDrag();
+      cancelResize();
+      hideColorPanel();
+      setShapeButtonsEnabled(false);
+      state.iframeReady = false;
+      updateViewerSandbox();
+      viewer.srcdoc = html;
+      viewer.classList.add('loaded');
+      placeholder.style.display = 'none';
+    }
+
+    function setShapeButtonsEnabled(enabled) {
+      Object.values(shapeButtons).forEach(btn => { btn.disabled = !enabled; });
+    }
+
+    function updateViewerSandbox() {
+      viewer.setAttribute('sandbox', state.allowScripts ? 'allow-same-origin allow-scripts' : 'allow-same-origin');
+    }
+
+    function getCurrentPreviewHTML() {
+      const doc = viewer.contentDocument;
+      if (!doc) return state.originalHTML;
+      const clone = doc.documentElement.cloneNode(true);
+      const clonedBody = clone.querySelector('body');
+      if (clonedBody) {
+        clonedBody.removeAttribute('contenteditable');
+        clonedBody.style.cursor = '';
+      }
+      let html = clone.outerHTML;
+      if (!/^<!DOCTYPE/i.test(html)) {
+        html = '<!DOCTYPE html>\n' + html;
+      }
+      return html;
+    }
+
+    viewer.addEventListener('load', () => {
+      if (viewer.srcdoc) {
+        state.iframeReady = true;
+        if (state.isEditMode) bindEditModeEvents();
+      }
+    });
+
+    btnSave.addEventListener('click', saveFile);
+
+    async function saveFile() {
+      if (!state.iframeReady || state.isSaving) return;
+      const doc = viewer.contentDocument;
+      if (!doc) return;
+      const previousSaveText = btnSave.textContent;
+      state.isSaving = true;
+      btnSave.disabled = true;
+      btnSave.textContent = '保存中...';
+      try {
+        // 克隆一份再清理,避免影响活的 DOM(保留用户的光标位置)
+        const clone = doc.documentElement.cloneNode(true);
+        await inlineLoadedImages(doc, clone);
+        const clonedBody = clone.querySelector('body');
+        if (clonedBody) {
+          clonedBody.removeAttribute('contenteditable');
+          // 移除编辑器可能加在 body 上的 inline 样式
+          clonedBody.style.cursor = '';
+        }
+        let html = clone.outerHTML;
+        if (!/^<!DOCTYPE/i.test(html)) {
+          html = '<!DOCTYPE html>\n' + html;
+        }
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const baseName = state.currentFileName.replace(/\.html?$/i, '') || 'untitled';
+        a.download = baseName + '-edited.html';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setDirty(false);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } finally {
+        state.isSaving = false;
+        btnSave.disabled = false;
+        btnSave.textContent = previousSaveText;
+      }
+    }
+
+    async function inlineLoadedImages(sourceDoc, clonedRoot) {
+      const sourceImages = Array.from(sourceDoc.querySelectorAll('img'));
+      const clonedImages = Array.from(clonedRoot.querySelectorAll('img'));
+      await Promise.all(sourceImages.map(async (img, index) => {
+        const clonedImg = clonedImages[index];
+        if (!clonedImg) return;
+        const src = img.currentSrc || img.src || img.getAttribute('src');
+        if (!src || src.startsWith('data:')) return;
+        const dataUrl = await imageToDataUrl(img, src);
+        if (!dataUrl) return;
+        clonedImg.setAttribute('src', dataUrl);
+        clonedImg.removeAttribute('srcset');
+      }));
+    }
+
+    async function imageToDataUrl(img, src) {
+      const fetched = await fetchImageAsDataUrl(src);
+      if (fetched) return fetched;
+      if (!img.complete || !img.naturalWidth || !img.naturalHeight) return null;
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        return canvas.toDataURL('image/png');
+      } catch (err) {
+        return null;
+      }
+    }
+
+    async function fetchImageAsDataUrl(src) {
+      try {
+        const res = await fetch(src);
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        return await blobToDataUrl(blob);
+      } catch (err) {
+        return null;
+      }
+    }
+
+    function blobToDataUrl(blob) {
+      return new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    btnReset.addEventListener('click', () => {
+      if (!state.originalHTML) return;
+      if (state.isDirty) {
+        if (!confirm('确定放弃所有修改,恢复到原始版本?')) return;
+      }
+      setDirty(false);
+      loadIntoIframe(state.originalHTML);
+    });
+
+    document.addEventListener('dragover', e => {
+      e.preventDefault();
+      document.querySelector('.canvas').classList.add('drag-over');
+    });
+    document.addEventListener('dragleave', e => {
+      if (!e.relatedTarget) document.querySelector('.canvas').classList.remove('drag-over');
+    });
+    document.addEventListener('drop', e => {
+      e.preventDefault();
+      document.querySelector('.canvas').classList.remove('drag-over');
+      const file = e.dataTransfer.files[0];
+      if (file && /\.html?$/i.test(file.name)) {
+        loadFile(file);
+      } else if (file) {
+        alert('请拖入 .html 或 .htm 文件');
+      }
+    });
+
+    toggleEdit.addEventListener('change', () => {
+      if (!state.iframeReady) {
+        toggleEdit.checked = false;
+        return;
+      }
+      state.isEditMode = toggleEdit.checked;
+      if (state.isEditMode) enableEditMode();
+      else disableEditMode();
+    });
+
+    toggleScripts.addEventListener('change', () => {
+      if (!state.iframeReady) {
+        toggleScripts.checked = false;
+        return;
+      }
+      if (toggleScripts.checked) {
+        const ok = confirm('交互预览会执行当前 HTML 中的 JavaScript。只建议对可信的本地/AI 生成文件开启。继续吗?');
+        if (!ok) {
+          toggleScripts.checked = false;
+          return;
+        }
+      }
+      const html = getCurrentPreviewHTML();
+      state.allowScripts = toggleScripts.checked;
+      loadIntoIframe(html);
+    });
+
+    function enableEditMode() {
+      const doc = viewer.contentDocument;
+      if (!doc) return;
+      doc.body.contentEditable = 'plaintext-only';
+      editHint.classList.add('visible');
+      bindEditModeEvents();
+      setShapeButtonsEnabled(true);
+    }
+
+    function disableEditMode() {
+      const doc = viewer.contentDocument;
+      if (!doc) return;
+      // 彻底移除 contenteditable 属性,而不是设成 "false"
+      doc.body.removeAttribute('contenteditable');
+      // contentEditable 属性移除后,property 可能仍为旧值,显式重置
+      doc.body.contentEditable = 'inherit';
+      editHint.classList.remove('visible');
+      unbindEditModeEvents();
+      cancelDrag();
+      cancelResize();
+      hideColorPanel();
+      hoverOverlay.classList.remove('visible');
+      hideColorButtonNow();
+      setShapeButtonsEnabled(false);
+    }
+
+    let boundHandlers = null;
+
+    function bindEditModeEvents() {
+      const doc = viewer.contentDocument;
+      if (!doc) return;
+      unbindEditModeEvents();
+
+      const handleMouseMove = (e) => {
+        if (!state.isEditMode) return;
+        if (dragCtx) {
+          const p = toPageXY(e, true);
+          applyDragDelta(p.x, p.y);
+          return;
+        }
+        if (state.selectedElement) {
+          hoverOverlay.classList.remove('visible');
+          hideColorButton();
+          return;
+        }
+        const el = e.target;
+        if (!isValidElement(el)) {
+          hoverOverlay.classList.remove('visible');
+          hideColorButton();
+          return;
+        }
+        state.hoveredElement = el;
+        updateOverlayPosition(hoverOverlay, el);
+        hoverOverlay.classList.add('visible');
+        showColorButton(el);
+      };
+
+      const handleMouseLeave = () => {
+        hoverOverlay.classList.remove('visible');
+        hideColorButton();
+      };
+
+      const handleMouseDown = (e) => {
+        if (!state.isEditMode) return;
+        // 点击位置是否落在文字上(用 caretPosition 精确判断)
+        if (isPointInText(e.clientX, e.clientY)) {
+          e.stopPropagation();
+          return;
+        }
+        if (!isValidElement(e.target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        beginDrag(e.target, e);
+      };
+
+      const handleMouseUp = () => {
+        if (dragCtx) finishDrag();
+      };
+
+      const handleClick = (e) => {
+        if (!state.isEditMode) return;
+        if (justDragged) {
+          justDragged = false;
+          return;
+        }
+        const el = e.target;
+        if (el === doc.body || el === doc.documentElement) {
+          hideColorPanel();
+          return;
+        }
+        // 点击位置是否落在文字上 → 交给浏览器原生处理(进入文字编辑)
+        if (isPointInText(e.clientX, e.clientY)) {
+          e.stopPropagation();
+          return;
+        }
+        if (!isValidElement(el)) {
+          hideColorPanel();
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        showColorPanel(el);
+      };
+
+      const handleKeyDown = (e) => {
+        if (state.isEditMode) e.stopPropagation();
+        if (e.key !== 'Backspace' && e.key !== 'Delete') return;
+        const sel = doc.getSelection();
+        if (!sel || !sel.isCollapsed) return;
+        if (!sel.rangeCount) {
+          e.preventDefault();
+          return;
+        }
+        const range = sel.getRangeAt(0);
+        const node = range.startContainer;
+        if (node.nodeType !== Node.TEXT_NODE) {
+          e.preventDefault();
+          return;
+        }
+        const text = node.textContent;
+        const offset = range.startOffset;
+        if (e.key === 'Backspace' && offset === 0) {
+          const parent = node.parentNode;
+          if (parent && parent.textContent.trim() === '' &&
+              parent.children.length === 0 &&
+              parent !== doc.body) {
+            e.preventDefault();
+          }
+        } else if (e.key === 'Delete' && offset === text.length) {
+          e.preventDefault();
+        }
+      };
+
+      const handleBeforeInput = (e) => {
+        if (!state.isEditMode) return;
+        e.stopPropagation();
+        const inputType = e.inputType || '';
+        const blockedTypes = [
+          'insertParagraph',
+          'insertLineBreak',
+          'insertOrderedList',
+          'insertUnorderedList',
+          'insertHorizontalRule',
+          'formatBold',
+          'formatItalic',
+          'formatUnderline',
+          'formatStrikeThrough',
+        ];
+        if (blockedTypes.includes(inputType) || inputType.startsWith('format')) {
+          e.preventDefault();
+          return;
+        }
+        if (inputType === 'insertFromPaste' || inputType === 'insertFromDrop' || inputType === 'insertHTML') {
+          e.preventDefault();
+          return;
+        }
+        if (inputType.startsWith('delete') || inputType === 'insertText') {
+          if (!isSafeTextSelection(doc, inputType)) {
+            e.preventDefault();
+            return;
+          }
+        }
+      };
+
+      const handleInput = () => {
+        setDirty(true);
+        refreshFloatingUI();
+      };
+
+      const handlePaste = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const text = (e.clipboardData || window.clipboardData).getData('text/plain');
+        if (text && isSafeTextSelection(doc, 'insertText')) {
+          doc.execCommand('insertText', false, text);
+          setDirty(true);
+          refreshFloatingUI();
+        }
+      };
+
+      const handleDrop = (e) => e.preventDefault();
+      const handleDragOver = (e) => e.preventDefault();
+      const handleScrollOrResize = () => refreshFloatingUI();
+
+      doc.addEventListener('mousemove', handleMouseMove, true);
+      doc.addEventListener('mouseleave', handleMouseLeave, true);
+      doc.addEventListener('mousedown', handleMouseDown, true);
+      doc.addEventListener('mouseup', handleMouseUp, true);
+      doc.addEventListener('click', handleClick, true);
+      doc.addEventListener('keydown', handleKeyDown, true);
+      doc.addEventListener('beforeinput', handleBeforeInput, true);
+      doc.addEventListener('input', handleInput, true);
+      doc.addEventListener('paste', handlePaste, true);
+      doc.addEventListener('drop', handleDrop, true);
+      doc.addEventListener('dragover', handleDragOver, true);
+      doc.addEventListener('scroll', handleScrollOrResize, true);
+      window.addEventListener('resize', handleScrollOrResize);
+
+      boundHandlers = {
+        handleMouseMove, handleMouseLeave, handleMouseDown, handleMouseUp, handleClick,
+        handleKeyDown, handleBeforeInput, handleInput, handlePaste,
+        handleDrop, handleDragOver, handleScrollOrResize,
+      };
+    }
+
+    function unbindEditModeEvents() {
+      const doc = viewer.contentDocument;
+      if (!doc || !boundHandlers) return;
+      const f = boundHandlers;
+      doc.removeEventListener('mousemove', f.handleMouseMove, true);
+      doc.removeEventListener('mouseleave', f.handleMouseLeave, true);
+      doc.removeEventListener('mousedown', f.handleMouseDown, true);
+      doc.removeEventListener('mouseup', f.handleMouseUp, true);
+      doc.removeEventListener('click', f.handleClick, true);
+      doc.removeEventListener('keydown', f.handleKeyDown, true);
+      doc.removeEventListener('beforeinput', f.handleBeforeInput, true);
+      doc.removeEventListener('input', f.handleInput, true);
+      doc.removeEventListener('paste', f.handlePaste, true);
+      doc.removeEventListener('drop', f.handleDrop, true);
+      doc.removeEventListener('dragover', f.handleDragOver, true);
+      doc.removeEventListener('scroll', f.handleScrollOrResize, true);
+      window.removeEventListener('resize', f.handleScrollOrResize);
+      boundHandlers = null;
+    }
+
+    function isSafeTextSelection(doc, inputType) {
+      const sel = doc.getSelection();
+      if (!sel || !sel.rangeCount) return false;
+      const range = sel.getRangeAt(0);
+      const start = range.startContainer;
+      const end = range.endContainer;
+      if (start.nodeType !== Node.TEXT_NODE || end.nodeType !== Node.TEXT_NODE) return false;
+      if (start !== end) return false;
+      if (!range.collapsed) return true;
+      const textLength = start.textContent.length;
+      if (inputType === 'deleteContentBackward') return range.startOffset > 0;
+      if (inputType === 'deleteContentForward') return range.startOffset < textLength;
+      if (inputType.startsWith('delete')) return false;
+      return true;
+    }
+
+    function isValidElement(el) {
+      if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+      const tag = el.tagName.toLowerCase();
+      const skipTags = ['html', 'head', 'body', 'meta', 'link', 'script', 'style', 'title', 'br', 'hr', 'noscript'];
+      if (skipTags.includes(tag)) return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    }
+
+    // 精确判断点击坐标是否落在文字节点上
+    // (不能用 e.target 判断:点击文字时 Chrome 返回的是父元素,不是 Text 节点)
+    function isPointInText(x, y) {
+      const doc = viewer.contentDocument;
+      if (!doc) return false;
+      if (typeof doc.caretPositionFromPoint === 'function') {
+        const pos = doc.caretPositionFromPoint(x, y);
+        return !!(pos && pos.offsetNode && pos.offsetNode.nodeType === Node.TEXT_NODE);
+      }
+      if (typeof doc.caretRangeFromPoint === 'function') {
+        const range = doc.caretRangeFromPoint(x, y);
+        return !!(range && range.startContainer && range.startContainer.nodeType === Node.TEXT_NODE);
+      }
+      return false;
+    }
+
+    function updateOverlayPosition(overlay, el) {
+      const rect = el.getBoundingClientRect();
+      const iframeRect = viewer.getBoundingClientRect();
+      overlay.style.left = (rect.left + iframeRect.left) + 'px';
+      overlay.style.top = (rect.top + iframeRect.top) + 'px';
+      overlay.style.width = rect.width + 'px';
+      overlay.style.height = rect.height + 'px';
+    }
+
+    function refreshFloatingUI() {
+      if (state.selectedElement && isValidElement(state.selectedElement)) {
+        updateOverlayPosition(selectedOverlay, state.selectedElement);
+        updateResizeHandlesPosition();
+      } else {
+        selectedOverlay.classList.remove('visible');
+      }
+      if (state.hoveredElement && isValidElement(state.hoveredElement) && !state.selectedElement) {
+        updateOverlayPosition(hoverOverlay, state.hoveredElement);
+        showColorButton(state.hoveredElement);
+      } else {
+        hoverOverlay.classList.remove('visible');
+      }
+    }
+
+    // ============== 元素拖拽移动(叠加 transform 偏移量,不改变原布局) ==============
+
+    // 把 iframe 内部坐标 或 外部页面坐标 统一换算成"页面坐标"(和 overlay 定位用的坐标系一致)
+    function toPageXY(e, fromInnerDoc) {
+      if (!fromInnerDoc) return { x: e.clientX, y: e.clientY };
+      const r = viewer.getBoundingClientRect();
+      return { x: e.clientX + r.left, y: e.clientY + r.top };
+    }
+
+    function getElementOffset(el) {
+      const t = el.style.transform || '';
+      const m = t.match(/translate\(\s*(-?[\d.]+)px\s*,\s*(-?[\d.]+)px\s*\)/);
+      if (m) return { tx: parseFloat(m[1]), ty: parseFloat(m[2]) };
+      return { tx: 0, ty: 0 };
+    }
+
+    function setElementOffset(el, tx, ty) {
+      if (Math.abs(tx) < 0.5 && Math.abs(ty) < 0.5) {
+        el.style.transform = '';
+      } else {
+        el.style.transform = `translate(${tx}px, ${ty}px)`;
+      }
+    }
+
+    function beginDrag(el, e) {
+      const p = toPageXY(e, true);
+      const offset = getElementOffset(el);
+      dragCtx = {
+        el,
+        startX: p.x,
+        startY: p.y,
+        baseTx: offset.tx,
+        baseTy: offset.ty,
+        moved: false,
+      };
+      hideColorButtonNow();
+      hoverOverlay.classList.remove('visible');
+      window.addEventListener('mousemove', handleWindowDragMove);
+      window.addEventListener('mouseup', handleWindowDragEnd);
+    }
+
+    function handleWindowDragMove(e) {
+      if (!dragCtx) return;
+      const p = toPageXY(e, false);
+      applyDragDelta(p.x, p.y);
+    }
+
+    function handleWindowDragEnd() {
+      if (dragCtx) finishDrag();
+    }
+
+    const DRAG_THRESHOLD = 4;
+
+    function applyDragDelta(pageX, pageY) {
+      if (!dragCtx) return;
+      const dx = pageX - dragCtx.startX;
+      const dy = pageY - dragCtx.startY;
+      if (!dragCtx.moved) {
+        if (Math.abs(dx) < DRAG_THRESHOLD && Math.abs(dy) < DRAG_THRESHOLD) return;
+        dragCtx.moved = true;
+      }
+      const tx = dragCtx.baseTx + dx;
+      const ty = dragCtx.baseTy + dy;
+      setElementOffset(dragCtx.el, tx, ty);
+      selectedOverlay.classList.add('visible');
+      updateOverlayPosition(selectedOverlay, dragCtx.el);
+      if (state.selectedElement === dragCtx.el) {
+        updateResizeHandlesPosition();
+      }
+    }
+
+    function finishDrag() {
+      const ctx = dragCtx;
+      dragCtx = null;
+      window.removeEventListener('mousemove', handleWindowDragMove);
+      window.removeEventListener('mouseup', handleWindowDragEnd);
+      if (!ctx) return;
+      if (ctx.moved) {
+        setDirty(true);
+        justDragged = true;
+        // 拖拽结束后紧跟着的原生 click 事件会读取并清除这个标记来抑制误触发的颜色面板;
+        // 这里用 setTimeout(0) 兜底清除,避免个别情况下(比如松手在 iframe 外)click 没有触发导致标记一直卡住。
+        setTimeout(() => { justDragged = false; }, 0);
+        if (state.selectedElement !== ctx.el) {
+          selectedOverlay.classList.remove('visible');
+        }
+      } else if (state.selectedElement !== ctx.el) {
+        selectedOverlay.classList.remove('visible');
+      }
+    }
+
+    function cancelDrag() {
+      dragCtx = null;
+      justDragged = false;
+      window.removeEventListener('mousemove', handleWindowDragMove);
+      window.removeEventListener('mouseup', handleWindowDragEnd);
+    }
+
+    // ============== 缩放手柄(仅图片 / 形状 / 动画图标可用) ==============
+
+    function isResizable(el) {
+      return !!el && (el.tagName === 'IMG' || el.classList.contains('edtool-shape'));
+    }
+
+    function updateResizeHandlesPosition() {
+      const el = state.selectedElement;
+      if (!el || !isResizable(el)) {
+        resizeHandles.hidden = true;
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const iframeRect = viewer.getBoundingClientRect();
+      const left = rect.left + iframeRect.left;
+      const top = rect.top + iframeRect.top;
+      const corners = {
+        nw: [left, top],
+        ne: [left + rect.width, top],
+        sw: [left, top + rect.height],
+        se: [left + rect.width, top + rect.height],
+      };
+      resizeHandles.querySelectorAll('.resize-handle').forEach(handle => {
+        const [x, y] = corners[handle.dataset.corner];
+        handle.style.left = x + 'px';
+        handle.style.top = y + 'px';
+      });
+      resizeHandles.hidden = false;
+    }
+
+    function beginResize(corner, e) {
+      const el = state.selectedElement;
+      if (!el || !isResizable(el)) return;
+      const rect = el.getBoundingClientRect();
+      const offset = getElementOffset(el);
+      resizeCtx = {
+        el,
+        corner,
+        startX: e.clientX,
+        startY: e.clientY,
+        startW: rect.width,
+        startH: rect.height,
+        baseTx: offset.tx,
+        baseTy: offset.ty,
+      };
+      window.addEventListener('mousemove', handleResizeMove);
+      window.addEventListener('mouseup', handleResizeEnd);
+    }
+
+    function handleResizeMove(e) {
+      if (!resizeCtx) return;
+      applyResize(e.clientX - resizeCtx.startX, e.clientY - resizeCtx.startY);
+    }
+
+    function handleResizeEnd() {
+      if (!resizeCtx) return;
+      resizeCtx = null;
+      window.removeEventListener('mousemove', handleResizeMove);
+      window.removeEventListener('mouseup', handleResizeEnd);
+      setDirty(true);
+    }
+
+    function cancelResize() {
+      resizeCtx = null;
+      window.removeEventListener('mousemove', handleResizeMove);
+      window.removeEventListener('mouseup', handleResizeEnd);
+    }
+
+    function applyResize(dx, dy) {
+      const { el, corner, startW, startH, baseTx, baseTy } = resizeCtx;
+      let w = startW, h = startH, tx = baseTx, ty = baseTy;
+      if (corner === 'se') { w = startW + dx; h = startH + dy; }
+      else if (corner === 'ne') { w = startW + dx; h = startH - dy; ty = baseTy + dy; }
+      else if (corner === 'sw') { w = startW - dx; h = startH + dy; tx = baseTx + dx; }
+      else if (corner === 'nw') { w = startW - dx; h = startH - dy; tx = baseTx + dx; ty = baseTy + dy; }
+      w = Math.max(MIN_ELEMENT_SIZE, w);
+      h = Math.max(MIN_ELEMENT_SIZE, h);
+      el.style.width = w + 'px';
+      el.style.height = h + 'px';
+      setElementOffset(el, tx, ty);
+      updateOverlayPosition(selectedOverlay, el);
+      updateResizeHandlesPosition();
+    }
+
+    resizeHandles.querySelectorAll('.resize-handle').forEach(handle => {
+      handle.addEventListener('mousedown', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        beginResize(handle.dataset.corner, e);
+      });
+    });
+
+    // ============== 插入形状 / 动画矢量图标 ==============
+
+    function ensureBodyPositioned(doc) {
+      const cs = doc.defaultView.getComputedStyle(doc.body);
+      if (cs.position === 'static') {
+        doc.body.style.position = 'relative';
+      }
+    }
+
+    const SHAPE_DEFAULT_SIZE = {
+      rect: [140, 100], circle: [120, 120], line: [160, 40], arrow: [160, 40],
+      'anim-spin': [90, 90], 'anim-pulse': [90, 90], 'anim-draw': [90, 90], 'anim-flow': [160, 50],
+    };
+    const SHAPE_HAS_FILL = { rect: true, circle: true, line: false, arrow: false,
+      'anim-spin': true, 'anim-pulse': true, 'anim-draw': true, 'anim-flow': false };
+    const SHAPE_IS_ANIM = { 'anim-spin': true, 'anim-pulse': true, 'anim-draw': true, 'anim-flow': true };
+
+    function buildShapeSVG(type, opts) {
+      const fill = opts.fill || '#3b82f6';
+      const stroke = opts.stroke || '#1f2937';
+      const sw = opts.strokeWidth || 3;
+      const dur = opts.speed || 2;
+      const arrowId = opts.arrowId || 'edtool-arrow';
+      const head = `<svg width="100%" height="100%" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" style="display:block;overflow:visible"`;
+      if (type === 'rect') {
+        return `${head} viewBox="0 0 100 100"><rect x="${sw/2}" y="${sw/2}" width="${100-sw}" height="${100-sw}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/></svg>`;
+      }
+      if (type === 'circle') {
+        return `${head} viewBox="0 0 100 100"><ellipse cx="50" cy="50" rx="${50-sw/2}" ry="${50-sw/2}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/></svg>`;
+      }
+      if (type === 'line') {
+        return `${head} viewBox="0 0 100 40"><line x1="4" y1="20" x2="96" y2="20" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"/></svg>`;
+      }
+      if (type === 'arrow') {
+        return `${head} viewBox="0 0 100 40"><defs><marker id="${arrowId}" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="${stroke}"/></marker></defs><line x1="4" y1="20" x2="88" y2="20" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" marker-end="url(#${arrowId})"/></svg>`;
+      }
+      // 动画图标统一用 CSS @keyframes 实现(样式表由 ensureAnimStylesInjected 注入到 iframe 的 <head>),
+      // 不用 SVG 的 SMIL(<animate>/<animateTransform>):Chrome 在没有 allow-scripts 的沙箱 iframe 里会把
+      // SMIL 动画当成"脚本执行"直接屏蔽掉,导致默认安全预览下图标完全不会动;纯 CSS 动画不受这个限制。
+      if (type === 'anim-spin') {
+        return `${head} viewBox="0 0 100 100"><g style="transform-origin:50px 50px;animation:edtool-anim-spin ${dur}s linear infinite;" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round">
+          <line x1="50" y1="8" x2="50" y2="30"/><line x1="50" y1="70" x2="50" y2="92"/>
+          <line x1="8" y1="50" x2="30" y2="50"/><line x1="70" y1="50" x2="92" y2="50"/>
+          <line x1="21" y1="21" x2="37" y2="37"/><line x1="63" y1="63" x2="79" y2="79"/>
+          <line x1="79" y1="21" x2="63" y2="37"/><line x1="37" y1="63" x2="21" y2="79"/>
+        </g><circle cx="50" cy="50" r="10" fill="${fill}"/></svg>`;
+      }
+      if (type === 'anim-pulse') {
+        return `${head} viewBox="0 0 100 100"><circle cx="50" cy="50" r="14" fill="${fill}"/>
+          <circle cx="50" cy="50" r="14" fill="none" stroke="${stroke}" stroke-width="${sw}" style="transform-origin:50px 50px;animation:edtool-anim-pulse ${dur}s ease-out infinite;"/>
+          <circle cx="50" cy="50" r="14" fill="none" stroke="${stroke}" stroke-width="${sw}" style="transform-origin:50px 50px;animation:edtool-anim-pulse ${dur}s ease-out infinite;animation-delay:${dur/2}s;"/></svg>`;
+      }
+      if (type === 'anim-draw') {
+        return `${head} viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>
+          <path d="M28 52 L44 68 L74 34" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="70" style="stroke-dashoffset:70;animation:edtool-anim-draw ${dur}s ease-in-out infinite;"/></svg>`;
+      }
+      if (type === 'anim-flow') {
+        return `${head} viewBox="0 0 100 40"><defs><marker id="${arrowId}" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="${stroke}"/></marker></defs>
+          <line x1="4" y1="20" x2="88" y2="20" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="8 6" style="animation:edtool-anim-flow ${dur}s linear infinite;" marker-end="url(#${arrowId})"/></svg>`;
+      }
+      return '';
+    }
+
+    function ensureAnimStylesInjected(doc) {
+      if (doc.getElementById('edtool-anim-styles')) return;
+      const style = doc.createElement('style');
+      style.id = 'edtool-anim-styles';
+      style.textContent = [
+        '@keyframes edtool-anim-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }',
+        '@keyframes edtool-anim-pulse { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(3.3); opacity: 0; } }',
+        '@keyframes edtool-anim-draw { 0%, 100% { stroke-dashoffset: 70; } 50% { stroke-dashoffset: 0; } }',
+        '@keyframes edtool-anim-flow { from { stroke-dashoffset: 28; } to { stroke-dashoffset: 0; } }',
+      ].join('\n');
+      doc.head.appendChild(style);
+    }
+
+    function renderShapeSVG(el) {
+      const type = el.dataset.shapeType;
+      el.innerHTML = buildShapeSVG(type, {
+        fill: el.dataset.fill,
+        stroke: el.dataset.stroke,
+        strokeWidth: parseFloat(el.dataset.strokeWidth) || 3,
+        speed: parseFloat(el.dataset.animSpeed) || 2,
+        arrowId: el.dataset.arrowId,
+      });
+    }
+
+    function insertShape(type) {
+      const doc = viewer.contentDocument;
+      if (!doc || !state.iframeReady || !state.isEditMode) return;
+      ensureBodyPositioned(doc);
+      if (SHAPE_IS_ANIM[type]) ensureAnimStylesInjected(doc);
+      const [w, h] = SHAPE_DEFAULT_SIZE[type] || [120, 90];
+      const offset = 24 * (shapeInsertCounter % 6);
+      shapeInsertCounter++;
+      const el = doc.createElement('div');
+      el.className = 'edtool-shape';
+      el.dataset.shapeType = type;
+      el.dataset.fill = SHAPE_HAS_FILL[type] ? '#3b82f6' : 'none';
+      el.dataset.stroke = '#1f2937';
+      el.dataset.strokeWidth = '3';
+      el.dataset.animSpeed = '2';
+      el.dataset.arrowId = 'edtool-arrow-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);
+      el.style.position = 'absolute';
+      el.style.left = (40 + offset) + 'px';
+      el.style.top = (40 + offset) + 'px';
+      el.style.width = w + 'px';
+      el.style.height = h + 'px';
+      doc.body.appendChild(el);
+      renderShapeSVG(el);
+      setDirty(true);
+      showColorPanel(el);
+    }
+
+    Object.keys(shapeButtons).forEach(type => {
+      shapeButtons[type].addEventListener('click', () => insertShape(type));
+    });
+
+    // ============== 替换图片 ==============
+
+    btnReplaceImage.addEventListener('click', () => {
+      if (state.selectedElement && state.selectedElement.tagName === 'IMG') {
+        replaceImageInput.click();
+      }
+    });
+
+    replaceImageInput.addEventListener('change', e => {
+      const file = e.target.files[0];
+      replaceImageInput.value = '';
+      if (!file || !state.selectedElement || state.selectedElement.tagName !== 'IMG') return;
+      const img = state.selectedElement;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        img.setAttribute('src', ev.target.result);
+        img.removeAttribute('srcset');
+        setDirty(true);
+        refreshFloatingUI();
+      };
+      reader.onerror = () => alert('读取图片失败: ' + file.name);
+      reader.readAsDataURL(file);
+    });
+
+    // ============== 浮动色板按钮 ==============
+    let hideButtonTimer = null;
+    const BTN_SIZE = 28;
+
+    function showColorButton(el) {
+      if (hideButtonTimer) {
+        clearTimeout(hideButtonTimer);
+        hideButtonTimer = null;
+      }
+      const rect = el.getBoundingClientRect();
+      const iframeRect = viewer.getBoundingClientRect();
+      // 放在元素右上角内侧,稍微凸出一半
+      const left = rect.right + iframeRect.left - BTN_SIZE + 4;
+      const top = rect.top + iframeRect.top - 4;
+      // 防止按钮超出视口
+      const maxLeft = window.innerWidth - BTN_SIZE - 4;
+      const maxTop = window.innerHeight - BTN_SIZE - 4;
+      colorButton.style.left = Math.max(4, Math.min(maxLeft, left)) + 'px';
+      colorButton.style.top = Math.max(4, Math.min(maxTop, top)) + 'px';
+      colorButton.hidden = false;
+    }
+
+    function hideColorButton() {
+      if (hideButtonTimer) clearTimeout(hideButtonTimer);
+      // 延时 100ms,给用户从 iframe 移到按钮的时间
+      hideButtonTimer = setTimeout(() => {
+        colorButton.hidden = true;
+        state.hoveredElement = null;
+        hideButtonTimer = null;
+      }, 100);
+    }
+
+    function hideColorButtonNow() {
+      if (hideButtonTimer) {
+        clearTimeout(hideButtonTimer);
+        hideButtonTimer = null;
+      }
+      colorButton.hidden = true;
+      state.hoveredElement = null;
+    }
+
+    // 鼠标进入按钮 → 取消隐藏
+    colorButton.addEventListener('mouseenter', () => {
+      if (hideButtonTimer) {
+        clearTimeout(hideButtonTimer);
+        hideButtonTimer = null;
+      }
+    });
+    // 鼠标离开按钮 → 延时隐藏
+    colorButton.addEventListener('mouseleave', hideColorButton);
+
+    // 点击按钮 → 弹出当前 hover 元素的色板
+    colorButton.addEventListener('click', e => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (state.hoveredElement) {
+        const el = state.hoveredElement;
+        hideColorButtonNow();
+        showColorPanel(el);
+      }
+    });
+
+    function showColorPanel(el) {
+      state.selectedElement = el;
+      hoverOverlay.classList.remove('visible');
+      updateOverlayPosition(selectedOverlay, el);
+      selectedOverlay.classList.add('visible');
+
+      elTag.textContent = describeElement(el);
+      elTag.title = describeElement(el);
+
+      const isShape = !!(el.classList && el.classList.contains('edtool-shape'));
+      const isImg = el.tagName === 'IMG';
+      const shapeType = isShape ? el.dataset.shapeType : null;
+      const isAnim = isShape && !!SHAPE_IS_ANIM[shapeType];
+      const hasFill = isShape ? !!SHAPE_HAS_FILL[shapeType] : true;
+
+      sectionReplaceImage.classList.toggle('hidden-section', !isImg);
+      sectionBgColor.classList.toggle('hidden-section', isShape && !hasFill);
+      sectionStrokeWidth.classList.toggle('hidden-section', !isShape);
+      sectionAnimSpeed.classList.toggle('hidden-section', !isAnim);
+      sectionSwatches.classList.toggle('hidden-section', isShape);
+      bgColorLabel.textContent = isShape ? '填充色' : '背景色';
+      textColorLabel.textContent = isShape ? '线条颜色' : '文字色';
+
+      if (isShape) {
+        const fillHex = (el.dataset.fill && el.dataset.fill !== 'none') ? el.dataset.fill : '#ffffff';
+        const strokeHex = el.dataset.stroke || '#1f2937';
+        bgColor.value = fillHex;
+        bgColorText.value = fillHex;
+        textColor.value = strokeHex;
+        textColorText.value = strokeHex;
+        const sw = el.dataset.strokeWidth || '3';
+        strokeWidthInput.value = sw;
+        strokeWidthValue.textContent = sw + 'px';
+        const speed = el.dataset.animSpeed || '2';
+        animSpeedInput.value = speed;
+        animSpeedValue.textContent = parseFloat(speed).toFixed(1) + 's';
+      } else {
+        const win = viewer.contentWindow;
+        const computed = win.getComputedStyle(el);
+        const bgHex = rgbToHex(computed.backgroundColor) || '#ffffff';
+        const textHex = rgbToHex(computed.color) || '#000000';
+        bgColor.value = bgHex;
+        bgColorText.value = bgHex;
+        textColor.value = textHex;
+        textColorText.value = textHex;
+      }
+
+      updateResizeHandlesPosition();
+
+      // 先在屏幕外显示,量出面板真实高度(不同元素类型显示的区块不同,高度会变),再据此定位
+      colorPanel.hidden = false;
+      colorPanel.style.left = '-9999px';
+      colorPanel.style.top = '-9999px';
+      const panelRect = colorPanel.getBoundingClientRect();
+      const panelHeight = panelRect.height;
+      const panelWidth = panelRect.width;
+
+      const rect = el.getBoundingClientRect();
+      const iframeRect = viewer.getBoundingClientRect();
+      let top = rect.bottom + iframeRect.top + 8;
+      let left = rect.left + iframeRect.left;
+
+      if (top + panelHeight > window.innerHeight - 8) {
+        top = rect.top + iframeRect.top - panelHeight - 8;
+      }
+      if (left + panelWidth > window.innerWidth - 8) {
+        left = window.innerWidth - panelWidth - 8;
+      }
+
+      colorPanel.style.top = Math.max(8, top) + 'px';
+      colorPanel.style.left = Math.max(8, left) + 'px';
+    }
+
+    const SHAPE_LABELS = {
+      rect: '矩形', circle: '圆形', line: '直线', arrow: '箭头',
+      'anim-spin': '旋转图标', 'anim-pulse': '脉冲波纹', 'anim-draw': '打勾动画', 'anim-flow': '流动箭头',
+    };
+
+    function describeElement(el) {
+      if (el.classList && el.classList.contains('edtool-shape')) {
+        return SHAPE_LABELS[el.dataset.shapeType] || '形状';
+      }
+      let desc = el.tagName.toLowerCase();
+      if (el.id) desc += '#' + el.id;
+      if (el.className && typeof el.className === 'string') {
+        const cls = el.className.trim().split(/\s+/).slice(0, 2).join('.');
+        if (cls) desc += '.' + cls;
+      }
+      return desc;
+    }
+
+    function hideColorPanel() {
+      colorPanel.hidden = true;
+      selectedOverlay.classList.remove('visible');
+      state.selectedElement = null;
+      resizeHandles.hidden = true;
+      // 关闭面板后,鼠标可能已经在某个元素上 → 重新显示 hover 状态
+      // 这里什么都不做,鼠标移动时会自然恢复
+    }
+
+    function applyColor(prop, value) {
+      if (!state.selectedElement) return;
+      const el = state.selectedElement;
+      if (el.classList && el.classList.contains('edtool-shape')) {
+        applyShapeColor(prop, value);
+        return;
+      }
+      const before = el.style[prop];
+      if (value === null || value === '') {
+        el.style[prop] = '';
+      } else {
+        el.style[prop] = value;
+      }
+      if (el.style[prop] !== before) {
+        setDirty(true);
+      }
+      const win = viewer.contentWindow;
+      const computed = win.getComputedStyle(el);
+      if (prop === 'backgroundColor') {
+        const hex = rgbToHex(computed.backgroundColor) || '#ffffff';
+        bgColor.value = hex;
+        bgColorText.value = hex;
+      } else if (prop === 'color') {
+        const hex = rgbToHex(computed.color) || '#000000';
+        textColor.value = hex;
+        textColorText.value = hex;
+      }
+    }
+
+    function applyShapeColor(prop, value) {
+      const el = state.selectedElement;
+      const key = prop === 'backgroundColor' ? 'fill' : 'stroke';
+      const finalValue = (value === null || value === '') ? (key === 'fill' ? 'none' : '#1f2937') : value;
+      el.dataset[key] = finalValue;
+      renderShapeSVG(el);
+      setDirty(true);
+      if (key === 'fill') {
+        const hex = finalValue === 'none' ? '#ffffff' : finalValue;
+        bgColor.value = hex;
+        bgColorText.value = hex;
+      } else {
+        textColor.value = finalValue;
+        textColorText.value = finalValue;
+      }
+    }
+
+    strokeWidthInput.addEventListener('input', e => {
+      const el = state.selectedElement;
+      if (!el || !el.classList.contains('edtool-shape')) return;
+      const val = e.target.value;
+      strokeWidthValue.textContent = val + 'px';
+      el.dataset.strokeWidth = val;
+      renderShapeSVG(el);
+      setDirty(true);
+    });
+
+    animSpeedInput.addEventListener('input', e => {
+      const el = state.selectedElement;
+      if (!el || !el.classList.contains('edtool-shape')) return;
+      const val = e.target.value;
+      animSpeedValue.textContent = parseFloat(val).toFixed(1) + 's';
+      el.dataset.animSpeed = val;
+      renderShapeSVG(el);
+      setDirty(true);
+    });
+
+    function rgbToHex(rgb) {
+      if (!rgb || rgb === 'transparent' || rgb === 'rgba(0, 0, 0, 0)') {
+        return null;
+      }
+      const match = rgb.match(/rgba?\(([^)]+)\)/);
+      if (!match) {
+        if (rgb.startsWith('#')) {
+          return rgb.length === 4 ? expandShortHex(rgb) : rgb.toLowerCase();
+        }
+        return null;
+      }
+      const parts = match[1].split(',').map(s => parseInt(s.trim(), 10));
+      if (parts.length < 3 || parts.some(isNaN)) return null;
+      const [r, g, b] = parts;
+      return '#' + [r, g, b].map(n => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0')).join('');
+    }
+
+    function expandShortHex(hex) {
+      return '#' + hex[1] + hex[1] + hex[2] + hex[2] + hex[3] + hex[3];
+    }
+
+    function normalizeHex(val) {
+      if (!val) return null;
+      val = val.trim();
+      if (!val.startsWith('#')) val = '#' + val;
+      if (/^#[0-9a-fA-F]{3}$/.test(val)) return expandShortHex(val.toLowerCase());
+      if (/^#[0-9a-fA-F]{6}$/.test(val)) return val.toLowerCase();
+      return null;
+    }
+
+    bgColor.addEventListener('input', e => {
+      const val = e.target.value;
+      bgColorText.value = val;
+      applyColor('backgroundColor', val);
+    });
+    bgColorText.addEventListener('input', e => {
+      const val = e.target.value;
+      const normalized = normalizeHex(val);
+      if (normalized) {
+        bgColor.value = normalized;
+        applyColor('backgroundColor', normalized);
+      }
+    });
+    textColor.addEventListener('input', e => {
+      const val = e.target.value;
+      textColorText.value = val;
+      applyColor('color', val);
+    });
+    textColorText.addEventListener('input', e => {
+      const val = e.target.value;
+      const normalized = normalizeHex(val);
+      if (normalized) {
+        textColor.value = normalized;
+        applyColor('color', normalized);
+      }
+    });
+
+    document.querySelectorAll('.clear-btn').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        applyColor(btn.dataset.clear, '');
+      });
+    });
+
+    panelClose.addEventListener('click', hideColorPanel);
+
+    function deleteSelectedShape() {
+      const el = state.selectedElement;
+      if (!el) return;
+      el.remove();
+      setDirty(true);
+      hideColorPanel();
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !colorPanel.hidden) {
+        hideColorPanel();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        e.preventDefault();
+        if (!btnSave.disabled) saveFile();
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') &&
+          state.selectedElement && state.selectedElement.classList &&
+          state.selectedElement.classList.contains('edtool-shape') &&
+          (!document.activeElement || document.activeElement.tagName !== 'INPUT')) {
+        e.preventDefault();
+        deleteSelectedShape();
+      }
+    });
+
+    initSwatches();
+  })();
+  </script>
+</body>
+</html>
